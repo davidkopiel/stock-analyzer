@@ -1,0 +1,43 @@
+# FMP_API_KEY: put it in project-root `.env` (gitignored). The api service loads `.env` via env_file
+# so the key reaches the container. Do not rely only on ${FMP_API_KEY:-} in environment — an empty
+# value there overrides .env and wipes the key.
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  api:
+    build: .
+    ports:
+      - "8080:8080"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      REDIS_ADDR: redis:6379
+      HTTP_ADDR: ":8080"
+      QUOTE_CACHE_TTL: 45s
+      HISTORY_CACHE_TTL: 10m
+      YAHOO_CHART_RANGE: 1mo
+      YAHOO_CHART_INTERVAL: 1d
+      YAHOO_ANALYZE_RANGE: 6mo
+      YAHOO_ANALYZE_INTERVAL: 1d
+      YAHOO_USER_AGENT: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36
+      SCRAPE_USER_AGENT: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36
+      # Watchlist alert worker (override in .env if needed)
+      WATCHLIST_WORKER_INTERVAL: 10m
+      WATCHLIST_WORKER_CONCURRENCY: 4
+      # TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID — set in project-root `.env` (env_file above).
+      # Avoid ${VAR:-} here so an empty shell does not override `.env`.
+    depends_on:
+      - redis
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "3000:80"
+    depends_on:
+      - api
