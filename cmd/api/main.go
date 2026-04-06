@@ -14,7 +14,9 @@ import (
 	"github.com/davidko/stock-analyzer/internal/httpapi"
 	"github.com/davidko/stock-analyzer/internal/market/fmp"
 	"github.com/davidko/stock-analyzer/internal/market/yahoo"
+	"github.com/davidko/stock-analyzer/internal/news"
 	"github.com/davidko/stock-analyzer/internal/notifiers"
+	"github.com/davidko/stock-analyzer/internal/screener"
 	"github.com/davidko/stock-analyzer/internal/store"
 	"github.com/davidko/stock-analyzer/internal/technicals"
 	"github.com/davidko/stock-analyzer/internal/worker"
@@ -34,9 +36,10 @@ func main() {
 	} else {
 		log.Info("fmp api key configured")
 	}
+
 	tg := notifiers.NewTelegram(cfg.TelegramBotToken, cfg.TelegramChatID)
 	if tg.Enabled() {
-		log.Info("telegram alerts enabled for watchlist worker")
+		log.Info("telegram alerts enabled")
 	} else {
 		log.Info("telegram alerts disabled (set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID to enable)")
 	}
@@ -54,12 +57,54 @@ func main() {
 	fmpClient := fmp.NewClient(cfg.FMPAPIKey)
 	svc := technicals.NewService(cfg, rc, yClient, fmpClient)
 	wl := store.NewWatchlist(rc)
-	srv := httpapi.NewServer(log, svc, wl, cfg)
+
+	// --- Screener service ---
+	screenerSvc := screener.NewService(cfg.FMPAPIKey, rc, svc, log)
+
+	// --- Market Pulse worker (pre/post-market Telegram, portfolio priority scan, screener trigger) ---
+	pulseWorker := worker.NewMarketPulseWorker(cfg, rc, svc, wl, tg, screenerSvc, log)
+
+	// --- News engine ---
+	newsEngine := news.NewEngine(news.EngineConfig{
+		PollInterval: cfg.NewsPollInterval,
+		FMPAPIKey:    cfg.FMPAPIKey,
+		MaxFeedItems: cfg.NewsFeedMaxItems,
+		DedupTTL:     cfg.NewsDedupTTL,
+		WatchlistSymbols: func() []string {
+			syms, _ := wl.List(context.Background())
+			return syms
+		},
+		IsUndervalued: func(ctx context.Context, symbol string) bool {
+			res, err := svc.AnalyzeModule1(ctx, symbol)
+			if err != nil {
+				return false
+			}
+			if res.ValueModels.Graham.MarginOfSafetyPct == nil {
+				return false
+			}
+			return *res.ValueModels.Graham.MarginOfSafetyPct > 0
+		},
+	}, rc, log, pulseWorker.OnNewsAlert)
+
+	// --- HTTP server ---
+	srv := httpapi.NewServer(log, svc, wl, cfg, newsEngine, screenerSvc)
+
+	// --- Legacy alert worker (watchlist buy signals) ---
+	aw := worker.NewAlertWorker(cfg, rc, svc, wl, tg, log)
 
 	workerCtx, workerCancel := context.WithCancel(context.Background())
 	defer workerCancel()
-	aw := worker.NewAlertWorker(cfg, rc, svc, wl, tg, log)
+
 	go aw.Run(workerCtx)
+	go newsEngine.Run(workerCtx)
+	go pulseWorker.Run(workerCtx)
+
+	// Kick off initial screener run in background (won't block startup).
+	go func() {
+		// Small delay to let everything initialise.
+		time.Sleep(10 * time.Second)
+		screenerSvc.RunDaily(workerCtx, cfg.ScreenerExchanges, cfg.ScreenerLimit) //nolint:errcheck
+	}()
 
 	httpSrv := &http.Server{
 		Addr:              cfg.HTTPAddr,

@@ -13,8 +13,10 @@ import (
 )
 
 const watchlistRedisKey = "app:watchlist:v1"
+const portfolioRedisKey = "app:portfolio:v1"
 
 // Watchlist persists a de-duplicated, uppercased list of tickers in Redis.
+// Portfolio is a subset of the watchlist that receives priority scanning every 30 s.
 type Watchlist struct {
 	cache *cache.Client
 }
@@ -83,6 +85,73 @@ func (w *Watchlist) Remove(ctx context.Context, symbol string) ([]string, error)
 		return nil, err
 	}
 	return out, nil
+}
+
+// --- Portfolio (priority scanning subset) ---
+
+// ListPortfolio returns symbols marked as portfolio (sorted).
+func (w *Watchlist) ListPortfolio(ctx context.Context) ([]string, error) {
+	var symbols []string
+	err := w.cache.GetJSON(ctx, portfolioRedisKey, &symbols)
+	if err != nil {
+		if errors.Is(err, redis.Nil) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return normalizeSymbols(symbols), nil
+}
+
+// AddToPortfolio marks a symbol as portfolio (also adds to watchlist if absent).
+func (w *Watchlist) AddToPortfolio(ctx context.Context, symbol string) error {
+	// Ensure it's in the main watchlist first.
+	if _, err := w.Add(ctx, symbol); err != nil {
+		return err
+	}
+	cur, err := w.ListPortfolio(ctx)
+	if err != nil {
+		return err
+	}
+	s := strings.TrimSpace(strings.ToUpper(symbol))
+	for _, x := range cur {
+		if x == s {
+			return nil // already portfolio
+		}
+	}
+	next := append(append([]string(nil), cur...), s)
+	sort.Strings(next)
+	return w.cache.SetJSONPersist(ctx, portfolioRedisKey, next)
+}
+
+// RemoveFromPortfolio removes the portfolio flag (symbol stays in watchlist).
+func (w *Watchlist) RemoveFromPortfolio(ctx context.Context, symbol string) error {
+	cur, err := w.ListPortfolio(ctx)
+	if err != nil {
+		return err
+	}
+	s := strings.TrimSpace(strings.ToUpper(symbol))
+	out := make([]string, 0, len(cur))
+	for _, x := range cur {
+		if x != s {
+			out = append(out, x)
+		}
+	}
+	return w.cache.SetJSONPersist(ctx, portfolioRedisKey, out)
+}
+
+// IsPortfolio returns true when symbol has the portfolio flag.
+func (w *Watchlist) IsPortfolio(ctx context.Context, symbol string) bool {
+	syms, err := w.ListPortfolio(ctx)
+	if err != nil {
+		return false
+	}
+	s := strings.ToUpper(strings.TrimSpace(symbol))
+	for _, x := range syms {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }
 
 func normalizeSymbols(in []string) []string {

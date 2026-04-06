@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/davidko/stock-analyzer/internal/httpclient"
 )
 
 // Telegram sends messages via the Bot API (https://core.telegram.org/bots/api#sendmessage).
@@ -19,9 +21,10 @@ type Telegram struct {
 }
 
 // NewTelegram returns a notifier; Send is a no-op when token or chatID is empty.
+// TLS behaviour (skip-verify for corporate proxies) is controlled via httpclient.
 func NewTelegram(token, chatID string) *Telegram {
 	return &Telegram{
-		httpClient: &http.Client{Timeout: 20 * time.Second},
+		httpClient: httpclient.New(20 * time.Second),
 		token:      strings.TrimSpace(token),
 		chatID:     strings.TrimSpace(chatID),
 	}

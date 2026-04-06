@@ -11,21 +11,25 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/davidko/stock-analyzer/internal/config"
+	"github.com/davidko/stock-analyzer/internal/news"
+	"github.com/davidko/stock-analyzer/internal/screener"
 	"github.com/davidko/stock-analyzer/internal/store"
 	"github.com/davidko/stock-analyzer/internal/technicals"
 )
 
 // Server is the HTTP API for the MVP.
 type Server struct {
-	log  *slog.Logger
-	svc  *technicals.Service
-	wl  *store.Watchlist
-	cfg config.Config
-	mux chi.Router
+	log        *slog.Logger
+	svc        *technicals.Service
+	wl         *store.Watchlist
+	cfg        config.Config
+	newsEngine *news.Engine
+	screenerSvc *screener.Service
+	mux        chi.Router
 }
 
 // NewServer wires routes and middleware.
-func NewServer(log *slog.Logger, svc *technicals.Service, wl *store.Watchlist, cfg config.Config) *Server {
+func NewServer(log *slog.Logger, svc *technicals.Service, wl *store.Watchlist, cfg config.Config, newsEng *news.Engine, scr *screener.Service) *Server {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -36,7 +40,7 @@ func NewServer(log *slog.Logger, svc *technicals.Service, wl *store.Watchlist, c
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Timeout(90 * time.Second))
 
-	s := &Server{log: log, svc: svc, wl: wl, cfg: cfg, mux: r}
+	s := &Server{log: log, svc: svc, wl: wl, cfg: cfg, newsEngine: newsEng, screenerSvc: scr, mux: r}
 
 	r.Use(corsMiddleware)
 
@@ -49,6 +53,11 @@ func NewServer(log *slog.Logger, svc *technicals.Service, wl *store.Watchlist, c
 		r.Get("/v1/search", s.handleSymbolSearch)
 		r.Get("/v1/watchlist", s.handleWatchlistGet)
 		r.Post("/v1/watchlist", s.handleWatchlistPost)
+		// Market Pulse endpoints.
+		r.Get("/v1/news", s.handleNewsFeed)
+		r.Get("/v1/screener/daily", s.handleScreenerDaily)
+		r.Get("/v1/portfolio", s.handlePortfolioGet)
+		r.Post("/v1/portfolio", s.handlePortfolioPost)
 	})
 
 	return s

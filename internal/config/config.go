@@ -34,6 +34,16 @@ type Config struct {
 	WatchlistWorkerConcurrency   int
 	WatchlistWorkerStagger       time.Duration
 	WatchlistAlertDedupTTL       time.Duration
+	// Portfolio priority scanning (subset of watchlist)
+	PortfolioScanInterval time.Duration
+	// News engine
+	NewsPollInterval  time.Duration
+	NewsFeedMaxItems  int
+	NewsDedupTTL      time.Duration
+	// Global screener
+	ScreenerRunHour  int      // UTC hour to run daily screener (0–23)
+	ScreenerExchanges []string // e.g. ["NYSE","NASDAQ","TLV"]
+	ScreenerLimit    int      // max stocks per exchange
 }
 
 // Load reads configuration from environment variables with sensible defaults.
@@ -89,6 +99,60 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("WATCHLIST_WORKER_CONCURRENCY must be a positive integer")
 		}
 		cfg.WatchlistWorkerConcurrency = n
+	}
+
+	// Portfolio priority scanning.
+	cfg.PortfolioScanInterval, err = parseDurationEnv("PORTFOLIO_SCAN_INTERVAL", 30*time.Second)
+	if err != nil {
+		return Config{}, fmt.Errorf("PORTFOLIO_SCAN_INTERVAL: %w", err)
+	}
+
+	// News engine.
+	cfg.NewsPollInterval, err = parseDurationEnv("NEWS_POLL_INTERVAL", 60*time.Second)
+	if err != nil {
+		return Config{}, fmt.Errorf("NEWS_POLL_INTERVAL: %w", err)
+	}
+	cfg.NewsFeedMaxItems = 200
+	if v := strings.TrimSpace(os.Getenv("NEWS_FEED_MAX_ITEMS")); v != "" {
+		n, convErr := strconv.Atoi(v)
+		if convErr != nil || n < 1 {
+			return Config{}, fmt.Errorf("NEWS_FEED_MAX_ITEMS must be a positive integer")
+		}
+		cfg.NewsFeedMaxItems = n
+	}
+	cfg.NewsDedupTTL, err = parseDurationEnv("NEWS_DEDUP_TTL", 24*time.Hour)
+	if err != nil {
+		return Config{}, fmt.Errorf("NEWS_DEDUP_TTL: %w", err)
+	}
+
+	// Global screener.
+	cfg.ScreenerRunHour = 6
+	if v := strings.TrimSpace(os.Getenv("SCREENER_RUN_HOUR")); v != "" {
+		n, convErr := strconv.Atoi(v)
+		if convErr != nil || n < 0 || n > 23 {
+			return Config{}, fmt.Errorf("SCREENER_RUN_HOUR must be 0–23")
+		}
+		cfg.ScreenerRunHour = n
+	}
+	cfg.ScreenerExchanges = []string{"NYSE", "NASDAQ", "TLV"}
+	if v := strings.TrimSpace(os.Getenv("SCREENER_EXCHANGES")); v != "" {
+		var parsed []string
+		for _, e := range strings.Split(v, ",") {
+			if t := strings.TrimSpace(strings.ToUpper(e)); t != "" {
+				parsed = append(parsed, t)
+			}
+		}
+		if len(parsed) > 0 {
+			cfg.ScreenerExchanges = parsed
+		}
+	}
+	cfg.ScreenerLimit = 500
+	if v := strings.TrimSpace(os.Getenv("SCREENER_LIMIT")); v != "" {
+		n, convErr := strconv.Atoi(v)
+		if convErr != nil || n < 1 {
+			return Config{}, fmt.Errorf("SCREENER_LIMIT must be a positive integer")
+		}
+		cfg.ScreenerLimit = n
 	}
 
 	return cfg, nil
