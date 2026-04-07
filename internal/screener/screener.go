@@ -41,10 +41,19 @@ var tickerUniverse = map[string][]string{
 		"BIIB", "GILD", "AMGN", "REGN", "VRTX",  // Biotech
 	},
 	"TLV": {
-		"NICE", "CHKP", "ICL", "TEVA", "AMOT",  // Large cap
-		"FROG", "ORCL", "MNDY", "GLBE", "WIX",  // Tech
-		"ISRG", "TARO", "PRGO", "ZIM", "RADCO", // Diversified
+		"NICE", "CHKP", "ICL", "TEVA",          // Large cap
+		"FROG", "MNDY", "GLBE", "WIX",          // Tech
+		"PRGO", "ZIM",                           // Diversified
 	},
+}
+
+// AllTickers returns every symbol in the curated universe, flattened across all exchanges.
+func AllTickers() []string {
+	var out []string
+	for _, syms := range tickerUniverse {
+		out = append(out, syms...)
+	}
+	return out
 }
 
 // Service runs the global screener.

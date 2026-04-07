@@ -92,10 +92,14 @@ func main() {
 	// --- Legacy alert worker (watchlist buy signals) ---
 	aw := worker.NewAlertWorker(cfg, rc, svc, wl, tg, log)
 
+	// --- Universe alert worker (buy signals for the full 65-stock screener universe) ---
+	uaw := worker.NewUniverseAlertWorker(cfg, rc, svc, tg, log)
+
 	workerCtx, workerCancel := context.WithCancel(context.Background())
 	defer workerCancel()
 
 	go aw.Run(workerCtx)
+	go uaw.Run(workerCtx)
 	go newsEngine.Run(workerCtx)
 	go pulseWorker.Run(workerCtx)
 

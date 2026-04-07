@@ -44,6 +44,11 @@ type Config struct {
 	ScreenerRunHour  int      // UTC hour to run daily screener (0–23)
 	ScreenerExchanges []string // e.g. ["NYSE","NASDAQ","TLV"]
 	ScreenerLimit    int      // max stocks per exchange
+	// Universe alert worker
+	UniverseAlertInterval    time.Duration
+	UniverseAlertConcurrency int
+	UniverseAlertStagger     time.Duration
+	UniverseAlertDedupTTL    time.Duration
 }
 
 // Load reads configuration from environment variables with sensible defaults.
@@ -153,6 +158,28 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("SCREENER_LIMIT must be a positive integer")
 		}
 		cfg.ScreenerLimit = n
+	}
+
+	// Universe alert worker.
+	cfg.UniverseAlertInterval, err = parseDurationEnv("UNIVERSE_ALERT_INTERVAL", 30*time.Minute)
+	if err != nil {
+		return Config{}, fmt.Errorf("UNIVERSE_ALERT_INTERVAL: %w", err)
+	}
+	cfg.UniverseAlertStagger, err = parseDurationEnv("UNIVERSE_ALERT_STAGGER", 200*time.Millisecond)
+	if err != nil {
+		return Config{}, fmt.Errorf("UNIVERSE_ALERT_STAGGER: %w", err)
+	}
+	cfg.UniverseAlertDedupTTL, err = parseDurationEnv("UNIVERSE_ALERT_DEDUP_TTL", 12*time.Hour)
+	if err != nil {
+		return Config{}, fmt.Errorf("UNIVERSE_ALERT_DEDUP_TTL: %w", err)
+	}
+	cfg.UniverseAlertConcurrency = 5
+	if v := strings.TrimSpace(os.Getenv("UNIVERSE_ALERT_CONCURRENCY")); v != "" {
+		n, convErr := strconv.Atoi(v)
+		if convErr != nil || n < 1 {
+			return Config{}, fmt.Errorf("UNIVERSE_ALERT_CONCURRENCY must be a positive integer")
+		}
+		cfg.UniverseAlertConcurrency = n
 	}
 
 	return cfg, nil

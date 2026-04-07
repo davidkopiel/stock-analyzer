@@ -26,6 +26,7 @@ services:
       YAHOO_USER_AGENT: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36
       SCRAPE_USER_AGENT: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36
       # Watchlist alert worker (override in .env if needed)
+      TLS_SKIP_VERIFY: "true"
       WATCHLIST_WORKER_INTERVAL: 10m
       WATCHLIST_WORKER_CONCURRENCY: 4
       # TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID — set in project-root `.env` (env_file above).
