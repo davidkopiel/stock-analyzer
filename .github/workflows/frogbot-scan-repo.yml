@@ -1,4 +1,4 @@
-name: "Frogbot Scan Repository"
+name: "Frogbot Scan Repository."
 
 on:
   push:
